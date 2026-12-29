@@ -504,10 +504,10 @@ function buildPlayer(L,v){
   wrap.style.display="none";
   whenVoicesReady(function(ar){
     if(!ar.length){
-      if(wrap.parentNode){var host=wrap.parentNode;host.removeChild(wrap);
+      if(wrap.parentNode){var host=wrap.parentNode,nxt=wrap.nextSibling;host.removeChild(wrap);
         if(!document.querySelector(".novoice")){
           var msg=el("p",{class:"small muted novoice",text:"لا يوجد صوت عربي على هذا الجهاز. أضف صوتًا عربيًا من إعدادات الهاتف (أو من إعدادات المتصفح) وسيظهر المشغّل هنا."});
-          if(host.insertBefore)host.insertBefore(msg,host.firstChild);else host.appendChild(msg);
+          if(nxt&&host.insertBefore)host.insertBefore(msg,nxt);else host.appendChild(msg);
         }}
       P.list=[];
       return;
