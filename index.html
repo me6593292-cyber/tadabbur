@@ -426,7 +426,7 @@ SCREENS.saved=function(){
 };
 
 /* ===== audio player ===== */
-var P={list:[],idx:0,rate:1,voice:null,ready:false,bar:null,btn:null,span:null};
+var P={list:[],idx:0,rate:1,voice:null,ready:false,bar:null,btn:null,span:null,wrap:null,note:null};
 function splitSentences(text){
   var parts=text.split(/(?<=[\.\!\؟])\s+/),out=[],cur="";
   parts.forEach(function(p){
@@ -444,14 +444,34 @@ function speakableSentences(L,v){
   });
   return arr;
 }
-function pickVoice(){
+function arVoices(){
   try{
     var vs=window.speechSynthesis?window.speechSynthesis.getVoices():[];
-    var ar=vs.filter(function(v){return /^ar/i.test(v.lang)&&v.localService});
-    if(P.voice&&ar.some(function(v){return v.voiceURI===P.voice.voiceURI}))return P.voice;
-    P.voice=ar[0]||null;
-    return P.voice;
-  }catch(e){return null}
+    return vs.filter(function(v){return v&&/^ar/i.test(v.lang||"")});
+  }catch(e){return []}
+}
+function pickVoice(){
+  var ar=arVoices();
+  if(!ar.length){P.voice=null;return null}
+  var want=state.settings.voiceURI;
+  if(want){for(var i=0;i<ar.length;i++){if(ar[i].voiceURI===want){P.voice=ar[i];return P.voice}}}
+  var local=ar.filter(function(v){return v.localService});
+  P.voice=local[0]||ar[0];
+  return P.voice;
+}
+function voiceNote(v){
+  if(!v)return "الصوت من محرك الجهاز";
+  return v.localService?"الصوت من محرك الجهاز":"صوت شبكي (يحتاج إنترنت)";
+}
+function whenVoicesReady(cb){
+  var tries=0;
+  function tick(){
+    var ar=arVoices();
+    if(ar.length||tries>=12){cb(ar);return}
+    tries++;setTimeout(tick,200);
+  }
+  try{window.speechSynthesis.addEventListener("voiceschanged",function once(){window.speechSynthesis.removeEventListener("voiceschanged",once);tick()})}catch(e){}
+  tick();
 }
 function playerAvailable(){return !!(window.speechSynthesis&&window.SpeechSynthesisUtterance)}
 function buildPlayer(L,v){
@@ -466,15 +486,18 @@ function buildPlayer(L,v){
   var note=el("span",{class:"small muted",text:"استمع"});
   wrap.appendChild(play);wrap.appendChild(bar);wrap.appendChild(note);wrap.appendChild(rate);
   P.bar=bar.firstChild;P.btn=play;P.span=note;
-  setTimeout(function(){
-    if(!pickVoice()){
-      var host=wrap.parentNode;
-      wrap.remove();
-      var msg=el("p",{class:"small muted",text:"لا يوجد صوت عربي مثبّت على هذا الجهاز. أضف صوتًا عربيًا من إعدادات الهاتف ليقرأ لك الشرح."});
-      if(host&&host.firstChild)host.insertBefore(msg,host.firstChild);
-      P.list=[];
+  P.wrap=wrap;P.note=note;
+  whenVoicesReady(function(ar){
+    var v=pickVoice();
+    if(!ar.length){
+      if(wrap.parentNode){
+        var host=wrap.parentNode,msg=el("p",{class:"small muted",text:"لا يوجد صوت عربي على هذا الجهاز. التطبيق يحاول استخدام صوت النظام؛ وإن لم ينطق، أضف صوتًا عربيًا من إعدادات الهاتف أو استخدم متصفحًا يدعم العربية."});
+        host.insertBefore(msg,wrap.nextSibling);
+      }
+      return;
     }
-  },600);
+    note.textContent=voiceNote(v);
+  });
   return wrap;
 }
 function speakAt(i){
@@ -483,7 +506,7 @@ function speakAt(i){
   try{
     window.speechSynthesis.cancel();
     var u=new SpeechSynthesisUtterance(P.list[P.idx]);
-    var v=pickVoice();if(v)u.voice=v;u.lang=v?v.lang:"ar";u.rate=P.rate;
+    var v=pickVoice();if(v)u.voice=v;u.lang=(v&&v.lang)||"ar";u.rate=P.rate;u.pitch=1;
     u.onend=function(){
       P.idx++;
       updatePlayer();
@@ -843,10 +866,13 @@ SCREENS.settings=function(){
   var voices=[];
   try{voices=(window.speechSynthesis?window.speechSynthesis.getVoices():[]).filter(function(v){return /^ar/i.test(v.lang)})}catch(e){}
   var sel=el("select",{onchange:function(e){state.settings.voiceURI=e.target.value;save()}});
-  sel.appendChild(el("option",{value:"",text:"اختيار تلقائي (صوت عربي مثبّت)"}));
+  sel.appendChild(el("option",{value:"",text:"اختيار تلقائي (المحلي أولًا، ثم الشبكي)"}));
   voices.forEach(function(v){sel.appendChild(el("option",{value:v.voiceURI,text:v.name+(v.localService?" · على الجهاز":" · شبكة")}))});
   sound.appendChild(el("label",{class:"field"},el("span",{text:"الصوت"}),sel));
-  if(!voices.length)sound.appendChild(el("p",{class:"small muted",text:"لا صوت عربي ظاهر الآن. أضف صوتًا عربيًا من إعدادات الهاتف، وسيظهر هنا."}));
+  if(!voices.length)sound.appendChild(el("p",{class:"small muted",text:"لا صوت عربي ظاهر الآن. التطبيق بيحاول يستخدم صوت النظام؛ ولو مفيش صوت عربي خالص، أضفه من إعدادات الهاتف."}));
+  else{var loc=voices.filter(function(v){return v.localService}).length;
+    sound.appendChild(el("p",{class:"small muted",text:loc?"الصوت الافتراضي من محرك الجهاز.":"مفيش صوت عربي محلي على الجهاز؛ التطبيق هيستخدم الصوت الشبكي (يحتاج إنترنت)."}));}
+  try{if(window.speechSynthesis&&window.speechSynthesis.addEventListener){window.speechSynthesis.addEventListener("voiceschanged",function(){try{render()}catch(e){}})}}catch(e){}
   var srow=el("div",{class:"chips"});
   [1,1.5].forEach(function(r){
     srow.appendChild(el("button",{class:"chip"+(state.settings.rate===r?" on":""),type:"button",text:"×"+(r===1?"١":"١٫٥"),onclick:function(){state.settings.rate=r;save();render()}}));
